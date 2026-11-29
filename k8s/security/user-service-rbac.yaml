@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ServiceAccount # The ServiceAccount is used to provide an identity for processes that run in a Pod. In this case, it is created for the user-service deployment to allow it to access Kubernetes resources securely.
+metadata:
+  name: user-service-sa # The name of the ServiceAccount is user-service-sa, which will be used by the user-service deployment to authenticate and authorize its access to Kubernetes resources.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: user-service-role # The Role defines a set of permissions for the user-service deployment. In this case, it allows the user-service to get and list ConfigMaps in the default namespace.
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding # The RoleBinding binds the user-service-role to the user-service-sa ServiceAccount, allowing the user-service deployment to use the permissions defined in the Role.
+metadata:
+  name: user-service-rolebinding
+subjects:
+  - kind: ServiceAccount
+    name: user-service-sa
+roleRef:
+  kind: Role
+  name: user-service-role
+  apiGroup: rbac.authorization.k8s.io

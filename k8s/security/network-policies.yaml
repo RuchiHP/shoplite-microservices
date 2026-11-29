@@ -1,0 +1,42 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress # The default-deny-ingress NetworkPolicy is used to deny all incoming traffic to pods in the default namespace unless explicitly allowed by other NetworkPolicies. This is a security measure to prevent unauthorized access to the pods.
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-user-service-to-db # The allow-user-service-to-db NetworkPolicy allows incoming traffic to the users-db pods from pods with the label app: user-service on port 5432 (the default port for PostgreSQL). This is necessary for the user-service deployment to communicate with the users-db deployment.
+spec:
+  podSelector:
+    matchLabels:
+      app: users-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: user-service
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-to-user-service # The allow-to-user-service NetworkPolicy allows incoming traffic to the user-service pods on port 5000 (the default port for the user-service) from any source. This is necessary for external clients or other services to communicate with the user-service deployment.
+spec:
+  podSelector:
+    matchLabels:
+      app: user-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 5000
