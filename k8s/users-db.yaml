@@ -1,0 +1,103 @@
+# PostgreSQL for the User Service
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: users-db-config
+data:
+  POSTGRES_DB: usersdb
+  POSTGRES_USER: shopuser
+  PGDATA: /var/lib/postgresql/data/pgdata
+---
+# Same table as db/users-init.sql. Keep the two in sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: users-db-init
+data:
+  users-init.sql: |
+    CREATE TABLE IF NOT EXISTS users (
+        id            SERIAL PRIMARY KEY,
+        username      VARCHAR(100) NOT NULL,
+        email         VARCHAR(255) NOT NULL UNIQUE,
+        password_hash TEXT         NOT NULL,
+        created_at    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+    );
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: users-db-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: users-db
+  labels:
+    app: users-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate            # a database must not run two copies on one volume
+  selector:
+    matchLabels:
+      app: users-db
+  template:
+    metadata:
+      labels:
+        app: users-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - configMapRef:
+                name: users-db-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shoplite-secrets
+                  key: USERS_DB_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: users-db-data
+        - name: init
+          configMap:
+            name: users-db-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: users-db             # user-service connects to this name (DB_HOST)
+spec:
+  type: ClusterIP            # only reachable inside the cluster
+  selector:
+    app: users-db
+  ports:
+    - port: 5432
+      targetPort: 5432

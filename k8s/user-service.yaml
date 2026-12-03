@@ -1,0 +1,80 @@
+# User Service (Flask, port 5000)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-service-config
+data:
+  DB_HOST: users-db
+  DB_PORT: "5432"
+  DB_NAME: usersdb
+  DB_USER: shopuser
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  labels:
+    app: user-service
+spec:
+  replicas: 2                # the HPA takes over the count once it is applied
+  strategy:
+    type: RollingUpdate      # new pods come up before old ones go (no downtime)
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: user-service
+  template:
+    metadata:
+      labels:
+        app: user-service
+    spec:
+      serviceAccountName: user-service-sa   # created by Iatidel's k8s/security files
+      containers:
+        - name: user-service
+          image: shoplite/user-service:1.0
+          imagePullPolicy: IfNotPresent     # use the image built inside Minikube
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: user-service-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shoplite-secrets
+                  key: USERS_DB_PASSWORD
+          resources:
+            requests:
+              cpu: 100m                     # the HPA needs this
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+spec:
+  type: NodePort             # so we can call it from our laptop through Minikube
+  selector:
+    app: user-service
+  ports:
+    - port: 5000
+      targetPort: 5000
+      nodePort: 30500

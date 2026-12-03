@@ -1,0 +1,35 @@
+# Lets the Product Service work with Iatidel's default-deny-ingress policy
+# (k8s/security/network-policies.yaml), the same way the User Service is allowed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-product-service-to-db   # only product-service may reach MongoDB
+spec:
+  podSelector:
+    matchLabels:
+      app: products-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: product-service
+      ports:
+        - protocol: TCP
+          port: 27017
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-to-product-service      # clients may call the Product API on 5001
+spec:
+  podSelector:
+    matchLabels:
+      app: product-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 5001
