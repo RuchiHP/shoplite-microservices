@@ -9,7 +9,7 @@ app = Flask(__name__)
 
 # Database settings come from environment variables (needed later for Docker/Kubernetes)
 MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017/")
-MONGO_DB = os.environ.get("MONGO_DB", "productdb")
+MONGO_DB = os.environ.get("MONGO_DB_NAME", "productdb")
 
 client = MongoClient(MONGO_URI)
 products = client[MONGO_DB]["products"]
