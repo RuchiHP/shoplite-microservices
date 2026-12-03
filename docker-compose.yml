@@ -48,19 +48,18 @@ services:
       - products-db-data:/data/db
     networks: [shoplite-net]
 
-  # Uncomment when Ruchi's product-service has a Dockerfile.
-  # product-service:
-  #   build: ./product-service
-  #   container_name: product-service
-  #   environment:
-  #     MONGO_URI: mongodb://${PRODUCTS_DB_USER}:${PRODUCTS_DB_PASSWORD}@products-db:27017/
-  #     MONGO_DB_NAME: ${PRODUCTS_DB_NAME}
-  #     PORT: 5001
-  #   ports:
-  #     - "5001:5001"
-  #   depends_on:
-  #     - products-db
-  #   networks: [shoplite-net]
+  product-service:
+    build: ./product-service
+    container_name: product-service
+    environment:
+      MONGO_URI: mongodb://${PRODUCTS_DB_USER}:${PRODUCTS_DB_PASSWORD}@products-db:27017/
+      MONGO_DB_NAME: ${PRODUCTS_DB_NAME}
+      PORT: 5001
+    ports:
+      - "5001:5001"
+    depends_on:
+      - products-db
+    networks: [shoplite-net]
 
 networks:
   shoplite-net:
