@@ -25,7 +25,7 @@ flowchart TD
 | Service | Port | Database | Owner | Status |
 |---|---|---|---|---|
 | User Service | 5000 | PostgreSQL 16 | Iatidel | ✅ Running in Compose and Kubernetes |
-| Product Service | 5001 | MongoDB 7 | Ruchi | 🔧 API done, Dockerfile in progress |
+| Product Service | 5001 | MongoDB 7 | Ruchi |✅ Running in Compose and Kubernetes|
 | Order Service | – | – | – | Planned |
 
 ## Repository structure
@@ -159,6 +159,6 @@ Step-by-step instructions for Minikube are in **[k8s/README.md](k8s/README.md)**
 - [x] Docker Compose setup
 - [x] Kubernetes manifests, HPA, RBAC and Network Policies
 - [x] CI/CD pipeline (GitHub Actions)
-- [ ] Product Service Dockerfile and full Compose run
+- [x] Product Service Dockerfile and full Compose run
 - [ ] Monitoring (Prometheus + Grafana) and centralized logging
 - [ ] Final presentation
