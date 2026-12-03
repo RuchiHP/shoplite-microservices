@@ -1,0 +1,18 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler #the HPA automatically scales the number of pods in a deployment based on observed CPU utilization or other select metrics. In this case, it is configured to scale the user-service deployment between 1 and 3 replicas based on CPU utilization, targeting an average utilization of 50%.
+metadata:
+  name: user-service-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: user-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50 # if the average CPU utilization across all pods in the user-service deployment exceeds 50%, the HPA will scale up the number of replicas, and if it falls below 50%, it will scale down.
