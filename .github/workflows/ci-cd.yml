@@ -1,0 +1,157 @@
+# ShopLite CI/CD pipeline
+#   Pull request to main -> test + build images
+#   Push to main         -> test + build + deploy to a Kubernetes (kind) cluster
+#                           + smoke test + rolling update
+name: ShopLite CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------- 1. TEST
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [user-service, product-service]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Check the code compiles
+        run: python -m py_compile app.py
+
+      - name: Run tests
+        run: |
+          if ls test_*.py >/dev/null 2>&1; then
+            pytest -v
+          else
+            echo "No tests in ${{ matrix.service }} yet, skipping."
+          fi
+
+  # ---------------------------------------------------------------- 2. BUILD
+  build:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: |
+          for svc in user-service product-service; do
+            if [ -f "$svc/Dockerfile" ]; then
+              docker build -t "shoplite/$svc:1.0" "./$svc"
+            else
+              echo "::warning::$svc has no Dockerfile yet, skipping."
+            fi
+          done
+          docker images "shoplite/*"
+
+  # ---------------------------------------------------------------- 3. DEPLOY
+  deploy:
+    name: Deploy to Kubernetes + rolling update
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name != 'pull_request'     # only on main and manual runs
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: shoplite
+
+      - name: Build images and load them into the cluster
+        run: |
+          for svc in user-service product-service; do
+            if [ -f "$svc/Dockerfile" ]; then
+              docker build -t "shoplite/$svc:1.0" "./$svc"
+              kind load docker-image "shoplite/$svc:1.0" --name shoplite
+            fi
+          done
+
+      - name: Create secrets (random passwords, never stored)
+        run: |
+          USERS_PW=$(openssl rand -hex 16)
+          MONGO_PW=$(openssl rand -hex 16)
+          kubectl create secret generic shoplite-secrets \
+            --from-literal=USERS_DB_PASSWORD="$USERS_PW" \
+            --from-literal=PRODUCTS_DB_USER=shopadmin \
+            --from-literal=PRODUCTS_DB_PASSWORD="$MONGO_PW" \
+            --from-literal=MONGO_URI="mongodb://shopadmin:$MONGO_PW@products-db:27017/"
+
+      - name: Apply manifests
+        run: |
+          kubectl apply -f k8s/security/
+          kubectl apply -f k8s/product-network-policies.yaml
+          kubectl apply -f k8s/users-db.yaml -f k8s/user-service.yaml
+          if [ -f product-service/Dockerfile ]; then
+            kubectl apply -f k8s/products-db.yaml -f k8s/product-service.yaml
+          fi
+
+      - name: Wait for pods
+        run: |
+          kubectl rollout status deployment/users-db --timeout=180s
+          kubectl rollout status deployment/user-service --timeout=180s
+          if [ -f product-service/Dockerfile ]; then
+            kubectl rollout status deployment/products-db --timeout=180s
+            kubectl rollout status deployment/product-service --timeout=180s
+          fi
+          kubectl get pods -o wide
+
+      - name: Smoke test the User Service
+        run: |
+          kubectl port-forward svc/user-service 5000:5000 >/dev/null 2>&1 &
+          sleep 5
+          echo "--- GET /health"
+          curl -sf http://localhost:5000/health
+          echo; echo "--- POST /users/register (expect 201)"
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:5000/users/register \
+            -H "Content-Type: application/json" \
+            -d '{"username":"ci","email":"ci@test.com","password":"ci-pass"}')
+          echo "HTTP $code"; [ "$code" = "201" ]
+          echo "--- same email again (expect 409)"
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:5000/users/register \
+            -H "Content-Type: application/json" \
+            -d '{"username":"ci","email":"ci@test.com","password":"ci-pass"}')
+          echo "HTTP $code"; [ "$code" = "409" ]
+
+      - name: Rolling update (new image version, no downtime)
+        run: |
+          NEW_TAG="${GITHUB_SHA::7}"
+          docker tag shoplite/user-service:1.0 "shoplite/user-service:$NEW_TAG"
+          kind load docker-image "shoplite/user-service:$NEW_TAG" --name shoplite
+          kubectl set image deployment/user-service user-service="shoplite/user-service:$NEW_TAG"
+          kubectl annotate deployment/user-service kubernetes.io/change-cause="CI deploy $NEW_TAG" --overwrite
+          kubectl rollout status deployment/user-service --timeout=180s
+          kubectl rollout history deployment/user-service
+          kubectl get pods -l app=user-service
+
+      - name: Show logs if something failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl describe pods
+          kubectl logs -l app=user-service --tail=50 || true
+          kubectl logs -l app=users-db --tail=50 || true
