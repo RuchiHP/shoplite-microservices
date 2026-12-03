@@ -55,7 +55,7 @@ services:
   #   environment:
   #     MONGO_URI: mongodb://${PRODUCTS_DB_USER}:${PRODUCTS_DB_PASSWORD}@products-db:27017/
   #     MONGO_DB_NAME: ${PRODUCTS_DB_NAME}
-  #     Port: 5001
+  #     PORT: 5001
   #   ports:
   #     - "5001:5001"
   #   depends_on:
