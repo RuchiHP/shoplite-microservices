@@ -26,7 +26,7 @@ def get_connection():
         port=os.getenv("DB_PORT", 5433),
         dbname=os.getenv("DB_NAME", "usersdb"),
         user=os.getenv("DB_USER", "shopuser"),
-        password=os.getenv("DB_PASSWORD", "shoppass")
+        password=os.getenv("DB_PASSWORD")
     )
 
 # defining a route for the root URL ("/") of the web application
