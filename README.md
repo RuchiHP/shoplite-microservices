@@ -10,15 +10,36 @@ ShopLite is a small online shop built as microservices. Each service is a Python
 flowchart TD
     C[Client / Postman] -->|:5000| U[User Service<br/>Flask]
     C -->|:5001| P[Product Service<br/>Flask]
-    C -.->|planned| O[Order Service]
+    C -->|:5002| O[Order Service<br/>Flask]
     U -->|:5432| UDB[(PostgreSQL<br/>users-db)]
     P -->|:27017| PDB[(MongoDB<br/>products-db)]
-    O -.-> U
-    O -.-> P
+    O -->|:5432| ODB[(PostgreSQL<br/>orders-db)]
+    O -->|GET /users/id| U
+    O -->|GET /products/id| P
 ```
 
-- **One database per service.** Users live in PostgreSQL and products in MongoDB, so the services stay independent.
-- **Service discovery by name.** Services find their database by its service name (`users-db`, `products-db`), through the Docker Compose network locally and through Kubernetes DNS in the cluster.
+- **One database per service.** Users and orders each have their own PostgreSQL database, and products live in MongoDB, so the services stay independent.
+- **Services talk over HTTP.** The Order Service calls the User and Product Services to check an order before saving it.
+- **Service discovery by name.** Services find each other and their databases by service name (`user-service`, `products-db`, …), through the Docker Compose network locally and through Kubernetes DNS in the cluster.
+
+### Placing an order
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    participant O as Order Service
+    participant U as User Service
+    participant P as Product Service
+    participant DB as orders-db
+    C->>O: POST /orders {user_id, product_id, quantity}
+    O->>U: GET /users/{user_id}
+    U-->>O: 200 user (or 404 → order rejected)
+    O->>P: GET /products/{product_id}
+    P-->>O: 200 product with price and stock (or 404 → order rejected)
+    O->>O: check stock, total = price × quantity
+    O->>DB: INSERT order
+    O-->>C: 201 order
+```
 
 ## Services
 
@@ -26,15 +47,17 @@ flowchart TD
 |---|---|---|---|---|
 | User Service | 5000 | PostgreSQL 16 | Iatidel | ✅ Running in Compose and Kubernetes |
 | Product Service | 5001 | MongoDB 7 | Ruchi |✅ Running in Compose and Kubernetes|
-| Order Service | – | – | – | Planned |
+| Order Service | 5002 | PostgreSQL 16 | Sukrutha | ✅ Running in Compose and Kubernetes |
 
 ## Repository structure
 
 ```
 shoplite-microservices/
 ├── user-service/          Flask app, Dockerfile, unit tests
-├── product-service/       Flask app
-├── db/users-init.sql      Creates the users table on first start
+├── product-service/       Flask app, Dockerfile, unit tests
+├── order-service/         Flask app, Dockerfile, unit tests
+├── tests/                 Integration and end-to-end tests
+├── db/                    users-init.sql and orders-init.sql: create the tables on first start
 ├── docker-compose.yml     Runs all services locally
 ├── .env.example           Template for local passwords
 ├── k8s/                   Kubernetes manifests (see k8s/README.md)
@@ -61,7 +84,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-`users-db` should show **Up (healthy)**. To stop, run `docker compose down`. Add `-v` to also delete the database data.
+All 6 containers should be **Up**, and `users-db` and `orders-db` should show **(healthy)**. To stop, run `docker compose down`. Add `-v` to also delete the database data.
 
 ## API reference
 
@@ -85,6 +108,15 @@ Passwords are stored hashed and are never returned.
 | POST | `/products` | `name`, `price` (required), `description`, `stock` | 201 created · 400 missing or invalid field |
 | GET | `/products/{id}` | – | 200 product · 400 invalid id · 404 not found |
 
+### Order Service – `http://localhost:5002`
+
+| Method | Path | Body | Responses |
+|---|---|---|---|
+| GET | `/health` | – | 200 `{"status": "healthy"}` |
+| POST | `/orders` | `user_id`, `product_id`, `quantity` (default 1) | 201 created · 400 bad input · 404 user or product not found · 409 not enough stock · 503 a service is down |
+| GET | `/orders/{id}` | – | 200 order · 404 not found |
+| GET | `/orders?user_id={id}` | – | 200 list of that user's orders |
+
 ### Example requests
 
 ```bash
@@ -97,6 +129,10 @@ curl -X POST http://localhost:5000/users/register \
 curl -X POST http://localhost:5001/products \
   -H "Content-Type: application/json" \
   -d '{"name":"Laptop","price":999.99,"description":"Test laptop","stock":5}'
+
+curl -X POST http://localhost:5002/orders \
+  -H "Content-Type: application/json" \
+  -d '{"user_id":1,"product_id":"<id from the product above>","quantity":2}'
 ```
 
 In Windows PowerShell:
@@ -108,13 +144,24 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5000/users/register -Conten
 
 ## Tests
 
+| Type | Where | What it checks |
+|---|---|---|
+| Unit | `user-service/`, `product-service/`, `order-service/` | Each service on its own, with its database and the other services faked |
+| Integration | `tests/test_integration.py` | The Order Service calling the real User and Product Services |
+| End-to-end | `tests/test_e2e.py` | Register → log in → add product → place order → read it back |
+
 ```bash
-cd user-service
+# Unit tests (run inside each service folder)
 pip install -r requirements.txt
+pip install -r requirements-dev.txt   # if the folder has one
 pytest -v
+
+# Integration + end-to-end tests (start everything first with docker compose up --build -d)
+pip install -r tests/requirements.txt
+pytest tests -v
 ```
 
-The CI pipeline runs these on every pull request, and after deploying it also runs end-to-end checks against the live cluster (health, register, duplicate email).
+The CI pipeline runs the unit tests on every pull request, and the integration and end-to-end tests against the live Kubernetes cluster after every deploy.
 
 ## Kubernetes
 
@@ -135,7 +182,7 @@ Step-by-step instructions for Minikube are in **[k8s/README.md](k8s/README.md)**
 |---|---|---|
 | Test | every PR and push | installs dependencies, checks the code compiles, runs pytest |
 | Build | every PR and push | builds the Docker images |
-| Deploy | push to `main` | creates a Kubernetes cluster (kind), deploys all manifests, runs smoke tests, then performs a rolling update and shows the rollout history |
+| Deploy | push to `main` | creates a Kubernetes cluster (kind), deploys all manifests, runs the integration and end-to-end tests, then performs a rolling update and shows the rollout history |
 
 ## Security practices
 
@@ -149,8 +196,8 @@ Step-by-step instructions for Minikube are in **[k8s/README.md](k8s/README.md)**
 | Member | Responsibility |
 |---|---|
 | Iatidel Akik | User Service, PostgreSQL, HPA, RBAC, Network Policies |
-| Ruchiben Patel | Product Service, MongoDB |
-| Sukrutha Srirangam | Docker Compose, GitHub repo, Kubernetes manifests, CI/CD |
+| Ruchiben Patel | Product Service, MongoDB, monitoring and logging |
+| Sukrutha Srirangam | Order Service, Docker Compose, GitHub repo, Kubernetes manifests, CI/CD, integration and end-to-end tests |
 
 ## Project plan
 
@@ -160,5 +207,7 @@ Step-by-step instructions for Minikube are in **[k8s/README.md](k8s/README.md)**
 - [x] Kubernetes manifests, HPA, RBAC and Network Policies
 - [x] CI/CD pipeline (GitHub Actions)
 - [x] Product Service Dockerfile and full Compose run
+- [x] Order Service with service-to-service calls
+- [x] Integration and end-to-end tests in CI
 - [ ] Monitoring (Prometheus + Grafana) and centralized logging
 - [ ] Final presentation

@@ -1,7 +1,7 @@
 # ShopLite CI/CD pipeline
 #   Pull request to main -> test + build images
 #   Push to main         -> test + build + deploy to a Kubernetes (kind) cluster
-#                           + smoke test + rolling update
+#                           + integration and end-to-end tests + rolling update
 name: ShopLite CI/CD
 
 on:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [user-service, product-service]
+        service: [user-service, product-service, order-service]
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -60,7 +60,7 @@ jobs:
 
       - name: Build images
         run: |
-          for svc in user-service product-service; do
+          for svc in user-service product-service order-service; do
             if [ -f "$svc/Dockerfile" ]; then
               docker build -t "shoplite/$svc:1.0" "./$svc"
             else
@@ -85,7 +85,7 @@ jobs:
 
       - name: Build images and load them into the cluster
         run: |
-          for svc in user-service product-service; do
+          for svc in user-service product-service order-service; do
             if [ -f "$svc/Dockerfile" ]; then
               docker build -t "shoplite/$svc:1.0" "./$svc"
               kind load docker-image "shoplite/$svc:1.0" --name shoplite
@@ -100,7 +100,8 @@ jobs:
             --from-literal=USERS_DB_PASSWORD="$USERS_PW" \
             --from-literal=PRODUCTS_DB_USER=shopadmin \
             --from-literal=PRODUCTS_DB_PASSWORD="$MONGO_PW" \
-            --from-literal=MONGO_URI="mongodb://shopadmin:$MONGO_PW@products-db:27017/"
+            --from-literal=MONGO_URI="mongodb://shopadmin:$MONGO_PW@products-db:27017/" \
+            --from-literal=ORDERS_DB_PASSWORD="$(openssl rand -hex 16)"
 
       - name: Apply manifests
         run: |
@@ -109,6 +110,10 @@ jobs:
           kubectl apply -f k8s/users-db.yaml -f k8s/user-service.yaml
           if [ -f product-service/Dockerfile ]; then
             kubectl apply -f k8s/products-db.yaml -f k8s/product-service.yaml
+          fi
+          if [ -f order-service/Dockerfile ]; then
+            kubectl apply -f k8s/order-network-policies.yaml
+            kubectl apply -f k8s/orders-db.yaml -f k8s/order-service.yaml
           fi
 
       - name: Wait for pods
@@ -119,24 +124,24 @@ jobs:
             kubectl rollout status deployment/products-db --timeout=180s
             kubectl rollout status deployment/product-service --timeout=180s
           fi
+          if [ -f order-service/Dockerfile ]; then
+            kubectl rollout status deployment/orders-db --timeout=180s
+            kubectl rollout status deployment/order-service --timeout=180s
+          fi
           kubectl get pods -o wide
 
-      - name: Smoke test the User Service
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Integration and end-to-end tests (against the live cluster)
         run: |
           kubectl port-forward svc/user-service 5000:5000 >/dev/null 2>&1 &
+          kubectl port-forward svc/product-service 5001:5001 >/dev/null 2>&1 &
+          kubectl port-forward svc/order-service 5002:5002 >/dev/null 2>&1 &
           sleep 5
-          echo "--- GET /health"
-          curl -sf http://localhost:5000/health
-          echo; echo "--- POST /users/register (expect 201)"
-          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:5000/users/register \
-            -H "Content-Type: application/json" \
-            -d '{"username":"ci","email":"ci@test.com","password":"ci-pass"}')
-          echo "HTTP $code"; [ "$code" = "201" ]
-          echo "--- same email again (expect 409)"
-          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:5000/users/register \
-            -H "Content-Type: application/json" \
-            -d '{"username":"ci","email":"ci@test.com","password":"ci-pass"}')
-          echo "HTTP $code"; [ "$code" = "409" ]
+          pip install -r tests/requirements.txt
+          pytest tests -v
 
       - name: Rolling update (new image version, no downtime)
         run: |
@@ -156,3 +161,6 @@ jobs:
           kubectl describe pods
           kubectl logs -l app=user-service --tail=50 || true
           kubectl logs -l app=users-db --tail=50 || true
+          kubectl logs -l app=product-service --tail=50 || true
+          kubectl logs -l app=order-service --tail=50 || true
+          kubectl logs -l app=orders-db --tail=50 || true
