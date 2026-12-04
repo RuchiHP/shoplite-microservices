@@ -61,9 +61,51 @@ services:
       - products-db
     networks: [shoplite-net]
 
+  # ---------- Order Service (Sukrutha) ----------
+  orders-db:
+    image: postgres:16-alpine
+    container_name: orders-db
+    environment:
+      POSTGRES_DB: ${ORDERS_DB_NAME}
+      POSTGRES_USER: ${ORDERS_DB_USER}
+      POSTGRES_PASSWORD: ${ORDERS_DB_PASSWORD}
+    volumes:
+      - orders-db-data:/var/lib/postgresql/data
+      - ./db/orders-init.sql:/docker-entrypoint-initdb.d/orders-init.sql:ro  # creates the orders table
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ORDERS_DB_USER} -d ${ORDERS_DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [shoplite-net]
+
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    environment:
+      DB_HOST: orders-db
+      DB_PORT: 5432
+      DB_NAME: ${ORDERS_DB_NAME}
+      DB_USER: ${ORDERS_DB_USER}
+      DB_PASSWORD: ${ORDERS_DB_PASSWORD}
+      USER_SERVICE_URL: http://user-service:5000      # other services, found by name
+      PRODUCT_SERVICE_URL: http://product-service:5001
+      PORT: 5002
+    ports:
+      - "5002:5002"
+    depends_on:
+      orders-db:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+      product-service:
+        condition: service_started
+    networks: [shoplite-net]
+
 networks:
   shoplite-net:
 
 volumes:
   users-db-data:
   products-db-data:
+  orders-db-data:

@@ -1,0 +1,105 @@
+# PostgreSQL for the Order Service
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-db-config
+data:
+  POSTGRES_DB: ordersdb
+  POSTGRES_USER: orderuser
+  PGDATA: /var/lib/postgresql/data/pgdata
+---
+# Same table as db/orders-init.sql. Keep the two in sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-db-init
+data:
+  orders-init.sql: |
+    CREATE TABLE IF NOT EXISTS orders (
+        id           SERIAL PRIMARY KEY,
+        user_id      INTEGER       NOT NULL,
+        product_id   VARCHAR(64)   NOT NULL,
+        product_name VARCHAR(200)  NOT NULL,
+        quantity     INTEGER       NOT NULL CHECK (quantity > 0),
+        total_price  NUMERIC(10,2) NOT NULL,
+        created_at   TIMESTAMP     DEFAULT CURRENT_TIMESTAMP
+    );
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-db-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-db
+  labels:
+    app: orders-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: orders-db
+  template:
+    metadata:
+      labels:
+        app: orders-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - configMapRef:
+                name: orders-db-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shoplite-secrets
+                  key: ORDERS_DB_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: orders-db-data
+        - name: init
+          configMap:
+            name: orders-db-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-db
+spec:
+  type: ClusterIP
+  selector:
+    app: orders-db
+  ports:
+    - port: 5432
+      targetPort: 5432
