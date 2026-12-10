@@ -8,8 +8,12 @@ import os
 import psycopg2
 import requests
 from flask import Flask, jsonify, request
+from prometheus_flask_exporter import PrometheusMetrics
 
 app = Flask(__name__)
+
+# Exposes /metrics for Prometheus (request count, response time, status codes)
+metrics = PrometheusMetrics(app)
 
 # Other services are found by name (Docker Compose network / Kubernetes DNS)
 USER_SERVICE_URL = os.getenv("USER_SERVICE_URL", "http://localhost:5000")
@@ -171,3 +175,4 @@ def list_orders():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 5002)))
+
