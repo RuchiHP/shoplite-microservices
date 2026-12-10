@@ -196,7 +196,7 @@ Step-by-step instructions for Minikube are in **[k8s/README.md](k8s/README.md)**
 | Member | Responsibility |
 |---|---|
 | Iatidel Akik | User Service, PostgreSQL, HPA, RBAC, Network Policies |
-| Ruchiben Patel | Product Service, MongoDB, monitoring and logging |
+| Ruchiben Patel | Product Service, MongoDB, Dockerfile, unit tests, monitoring and logging |
 | Sukrutha Srirangam | Order Service, Docker Compose, GitHub repo, Kubernetes manifests, CI/CD, integration and end-to-end tests |
 
 ## Project plan
@@ -209,5 +209,5 @@ Step-by-step instructions for Minikube are in **[k8s/README.md](k8s/README.md)**
 - [x] Product Service Dockerfile and full Compose run
 - [x] Order Service with service-to-service calls
 - [x] Integration and end-to-end tests in CI
-- [ ] Monitoring (Prometheus + Grafana) and centralized logging
+- [x] Monitoring (Prometheus + Grafana) and centralized logging (Loki + Fluent Bit)
 - [ ] Final presentation

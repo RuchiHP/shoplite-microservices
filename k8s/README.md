@@ -66,3 +66,11 @@ kubectl port-forward -n monitoring svc/grafana 3000:3000      # http://localhost
 Dashboard: **Dashboards → ShopLite → ShopLite Services** (pods up, requests per second, 4xx/5xx errors, 95th-percentile response time, memory).
 
 A service is monitored when its app exposes `/metrics` (`prometheus-flask-exporter`) and its pod template has the `prometheus.io/scrape`, `prometheus.io/port` and `prometheus.io/path` annotations. Prometheus runs in its own `monitoring` namespace and its RBAC Role only lets it read pods in `default`.
+## Centralized logging (Loki + Fluent Bit)
+
+Fluent Bit runs as a DaemonSet, reads the container logs of every pod in `default`, adds the pod name and `app` label, and sends them to Loki. Grafana already has Loki as a data source. It is deployed with the same `kubectl apply -f k8s/monitoring/`.
+
+- Dashboard: **ShopLite Services → Logs from all ShopLite pods (Loki)**
+- Search: **Explore → Loki → Code**, for example `{app="product-service"} |= "/products"` or `{job="fluent-bit"} |= " 500 "`
+
+Fluent Bit's RBAC Role only lets it read pods in `default`, and it mounts the node's `/var/log` read-only.

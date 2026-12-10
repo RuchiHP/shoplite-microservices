@@ -1,4 +1,4 @@
-# Grafana: dashboards for the metrics Prometheus collects.
+# Grafana: dashboards for the metrics Prometheus collects and the logs Loki stores.
 # Login: admin / admin the first time (Grafana then asks you to set a new password).
 apiVersion: v1
 kind: ConfigMap
@@ -15,6 +15,11 @@ data:
         access: proxy
         url: http://prometheus.monitoring.svc:9090
         isDefault: true
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki.monitoring.svc:3100
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -43,7 +48,8 @@ data:
       {"id": 2, "type": "timeseries", "title": "Requests per second", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6}, "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []}, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (app) (rate(flask_http_request_total[1m]))", "legendFormat": "{{app}}"}]},
       {"id": 3, "type": "timeseries", "title": "Errors per second (4xx / 5xx)", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6}, "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []}, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (app, status) (rate(flask_http_request_total{status=~\"4..|5..\"}[1m]))", "legendFormat": "{{app}} {{status}}"}]},
       {"id": 4, "type": "timeseries", "title": "Response time (95th percentile)", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "histogram_quantile(0.95, sum by (le, app) (rate(flask_http_request_duration_seconds_bucket[5m])))", "legendFormat": "{{app}}"}]},
-      {"id": 5, "type": "timeseries", "title": "Memory used by service", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14}, "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []}, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (app) (process_resident_memory_bytes{job=\"shoplite-pods\"})", "legendFormat": "{{app}}"}]}
+      {"id": 5, "type": "timeseries", "title": "Memory used by service", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14}, "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []}, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (app) (process_resident_memory_bytes{job=\"shoplite-pods\"})", "legendFormat": "{{app}}"}]},
+      {"id": 6, "type": "logs", "title": "Logs from all ShopLite pods (Loki)", "datasource": {"type": "loki", "uid": "loki"}, "gridPos": {"h": 10, "w": 24, "x": 0, "y": 22}, "options": {"showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true}, "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki"}, "expr": "{job=\"fluent-bit\"}"}]}
     ]}
 ---
 apiVersion: apps/v1
