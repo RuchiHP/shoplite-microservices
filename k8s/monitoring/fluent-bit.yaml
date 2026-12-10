@@ -1,0 +1,115 @@
+# Fluent Bit: runs on every node (DaemonSet), reads the container log files of the
+# pods in the "default" namespace, adds Kubernetes info (pod, app) and sends them to Loki.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fluent-bit
+  namespace: monitoring
+---
+# Least privilege: Fluent Bit may only read pod details in the "default" namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: fluent-bit-read-pods
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: fluent-bit-read-pods
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: fluent-bit
+    namespace: monitoring
+roleRef:
+  kind: Role
+  name: fluent-bit-read-pods
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluent-bit-config
+  namespace: monitoring
+data:
+  fluent-bit.conf: |
+    [SERVICE]
+        Flush        5
+        Log_Level    info
+
+    # Container logs of the ShopLite pods (namespace "default" only)
+    [INPUT]
+        Name              tail
+        Path              /var/log/containers/*_default_*.log
+        multiline.parser  cri
+        Tag               kube.*
+        Read_from_Head    true
+        Refresh_Interval  5
+        Mem_Buf_Limit     5MB
+        Skip_Long_Lines   On
+
+    # Adds pod name, namespace and labels (e.g. app=product-service) to every line
+    [FILTER]
+        Name         kubernetes
+        Match        kube.*
+        Merge_Log    Off
+        Labels       On
+        Annotations  Off
+        Buffer_Size  0
+
+    [OUTPUT]
+        Name             loki
+        Match            kube.*
+        Host             loki.monitoring.svc
+        Port             3100
+        Labels           job=fluent-bit, namespace=$kubernetes['namespace_name'], pod=$kubernetes['pod_name'], app=$kubernetes['labels']['app']
+        Remove_Keys      kubernetes, stream, _p, time
+        Line_Format      json
+        Drop_Single_Key  raw
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluent-bit
+  namespace: monitoring
+  labels:
+    app: fluent-bit
+spec:
+  selector:
+    matchLabels:
+      app: fluent-bit
+  template:
+    metadata:
+      labels:
+        app: fluent-bit
+    spec:
+      serviceAccountName: fluent-bit
+      containers:
+        - name: fluent-bit
+          image: fluent/fluent-bit:3.1.9
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /fluent-bit/etc/
+            # the node's log files, read-only
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: fluent-bit-config
+        - name: varlog
+          hostPath:
+            path: /var/log
