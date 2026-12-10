@@ -1,0 +1,5 @@
+# Separate namespace so monitoring tools are kept apart from the ShopLite apps
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring

@@ -3,9 +3,13 @@ import os
 from bson import ObjectId
 from bson.errors import InvalidId
 from flask import Flask, jsonify, request
+from prometheus_flask_exporter import PrometheusMetrics
 from pymongo import MongoClient
 
 app = Flask(__name__)
+
+# Exposes /metrics for Prometheus (request count, response time, status codes)
+metrics = PrometheusMetrics(app)
 
 # Database settings come from environment variables (needed later for Docker/Kubernetes)
 MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017/")
