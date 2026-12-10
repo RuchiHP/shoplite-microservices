@@ -52,3 +52,17 @@ minikube image build -t shoplite/user-service:1.1 ./user-service
 kubectl set image deployment/user-service user-service=shoplite/user-service:1.1
 kubectl rollout status deployment/user-service
 ```
+
+## Monitoring (Prometheus + Grafana)
+
+```
+kubectl apply -f k8s/monitoring/
+kubectl get pods -n monitoring
+
+kubectl port-forward -n monitoring svc/prometheus 9090:9090   # http://localhost:9090/targets
+kubectl port-forward -n monitoring svc/grafana 3000:3000      # http://localhost:3000 (admin / admin the first time)
+```
+
+Dashboard: **Dashboards → ShopLite → ShopLite Services** (pods up, requests per second, 4xx/5xx errors, 95th-percentile response time, memory).
+
+A service is monitored when its app exposes `/metrics` (`prometheus-flask-exporter`) and its pod template has the `prometheus.io/scrape`, `prometheus.io/port` and `prometheus.io/path` annotations. Prometheus runs in its own `monitoring` namespace and its RBAC Role only lets it read pods in `default`.
